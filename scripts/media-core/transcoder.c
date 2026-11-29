@@ -20,6 +20,7 @@
 #include <libavutil/intreadwrite.h>
 #define AVIO_BUFFER 32768
 #include "avio.h"
+#include "concat.h"
 
 #ifdef __EMSCRIPTEN_PTHREADS__
 // Only a sanity bound (x264 X264_THREAD_MAX); the page passes the core count.
@@ -74,6 +75,9 @@ static int fail(int code, const char *where) {
     return code < 0 ? code : AVERROR(EINVAL);
 }
 
+int media_core_fail(int code, const char *where) { return fail(code, where); }
+void media_core_progress(double value) { report_progress(value); }
+
 EMSCRIPTEN_KEEPALIVE const char *bvc2_last_error(void) { return last_error; }
 // 1 when the last conversion kept the source video packets: ByteVC2 copied
 // as VVC, or a source that already is the requested codec (no re-encode).
@@ -123,6 +127,9 @@ typedef struct Context {
     // same_codec: the source already is the requested output codec, so a
     // whole-file job copies its packets instead of re-encoding them.
     int remux_vvc, same_codec, copy, no_remux;
+    // Whole-file encode size (0: keep the source's). Episodes re-encoded to
+    // join copied ones must share their resolution to be concatenated.
+    int target_width, target_height;
     double start_seconds, last_progress;
     int64_t next_pts;
     int64_t decoded_frames;
@@ -384,6 +391,10 @@ static int execute(Context *c, const char *input, const char *output, const char
     c->same_codec = !c->streaming && !c->no_remux &&
         ((c->mode == 4 && source == AV_CODEC_ID_H264) || (c->mode == 5 && source == AV_CODEC_ID_HEVC) ||
          (c->mode == 2 && source == AV_CODEC_ID_AV1) || (c->mode == 3 && source == AV_CODEC_ID_VVC));
+    // Packets can only be kept when they already have the requested size.
+    if (c->target_width && (c->video_in->codecpar->width != c->target_width ||
+            c->video_in->codecpar->height != c->target_height))
+        c->remux_vvc = c->same_codec = 0;
     c->copy = c->mode == 0 || c->remux_vvc || c->same_codec;
     if (!c->copy) {
     const AVCodec *dec = avcodec_find_decoder(c->video_in->codecpar->codec_id);
@@ -409,7 +420,8 @@ static int execute(Context *c, const char *input, const char *output, const char
     AVRational fps = av_guess_frame_rate(c->input, c->video_in, NULL);
     if (fps.num <= 0 || fps.den <= 0 || av_q2d(fps) < 1 || av_q2d(fps) > 120)
         fps = (AVRational){25, 1};
-    c->encoder->width = width; c->encoder->height = height;
+    c->encoder->width = c->target_width ? c->target_width : width;
+    c->encoder->height = c->target_width ? c->target_height : height;
     c->encoder->pix_fmt = c->mode == 3 ? AV_PIX_FMT_YUV420P10LE : AV_PIX_FMT_YUV420P;
     c->encoder->time_base = av_inv_q(fps);
     c->encoder->framerate = fps;
@@ -580,7 +592,7 @@ static int execute(Context *c, const char *input, const char *output, const char
 
 typedef struct Job {
     const char *input, *output, *key, *preset, *input_format;
-    int mode, file_size, no_remux, quality, threads;
+    int mode, file_size, no_remux, quality, threads, width, height;
     double start_seconds;
 } Job;
 
@@ -589,6 +601,7 @@ static int convert(const Job *job, int *remuxed) {
     c.mode = job->mode; c.streaming = job->file_size > 0; c.no_remux = job->no_remux;
     c.preset = job->preset; c.quality = job->quality; c.input_format = job->input_format;
     c.threads = clamp_threads(job->threads);
+    c.target_width = job->width; c.target_height = job->height;
     c.reader.size = job->file_size; c.start_seconds = job->start_seconds;
     c.last_dts[0] = c.last_dts[1] = AV_NOPTS_VALUE;
     last_error[0] = 0;
@@ -650,22 +663,31 @@ static int valid_settings(int mode, const char *preset, int quality) {
 // mode: 0 copy, 2 AV1 (SVT-AV1), 3 VVC (VVenC), 4 H.264 (x264), 5 HEVC
 // (x265). An empty preset keeps each encoder's fast defaults; otherwise
 // preset/quality are the encoder's own preset name and CRF (VVenC: QP).
-EMSCRIPTEN_KEEPALIVE int media_convert(const char *in, const char *out, const char *key,
-    int mode, const char *preset, int quality, int threads) {
+// width/height (both 0, or both even 16-4096) set the encoded picture size;
+// a source of another size is then re-encoded even for its own codec.
+EMSCRIPTEN_KEEPALIVE int media_convert_sized(const char *in, const char *out, const char *key,
+    int mode, const char *preset, int quality, int threads, int width, int height) {
     if (mode != 0 && mode != 2 && mode != 3 && mode != 4 && mode != 5)
         return fail(AVERROR(EINVAL), "invalid output mode");
     if (preset && !preset[0]) preset = NULL;
     if (preset && !valid_settings(mode, preset, quality))
         return fail(AVERROR(EINVAL), "invalid encoder preset or quality");
+    if ((width || height) && (mode == 0 || width < 16 || height < 16 || width > 4096 ||
+            height > 4096 || (width | height) & 1))
+        return fail(AVERROR(EINVAL), "invalid output size");
     return convert_file((Job){ .input = in, .output = out, .key = key, .mode = mode,
-        .preset = preset, .quality = quality, .threads = threads });
+        .preset = preset, .quality = quality, .threads = threads, .width = width, .height = height });
 }
-// Lossless concatenation of compatible MP4s listed in an ffconcat file
-// (relative names only: the demuxer runs with safe=1).
+EMSCRIPTEN_KEEPALIVE int media_convert(const char *in, const char *out, const char *key,
+    int mode, const char *preset, int quality, int threads) {
+    return media_convert_sized(in, out, key, mode, preset, quality, threads, 0, 0);
+}
+// Lossless concatenation of the MP4s listed in an ffconcat file (relative
+// names only); see concat.c for joining copied and re-encoded episodes.
 EMSCRIPTEN_KEEPALIVE int media_concat(const char *list, const char *out) {
     last_remuxed = 0;
-    return convert(&(Job){ .input = list, .output = out, .mode = 0,
-        .input_format = "concat", .threads = 1 }, NULL);
+    last_error[0] = 0;
+    return media_concat_files(list, out);
 }
 
 EMSCRIPTEN_KEEPALIVE int bvc2_transcode(const char *in, const char *out, const char *key) {
