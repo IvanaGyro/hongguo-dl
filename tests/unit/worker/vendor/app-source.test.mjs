@@ -293,5 +293,15 @@ test('renditions sort by quality_type, then encoded size, then bitrate; labels c
       ['inflated.mp4', '720p'], ['real720.mp4', '720p'],
       ['tie_big_fast.mp4', '576p'], ['tie_big_slow.mp4', '576p'], ['tie_small.mp4', '540p'],
       ['sizeless.mp4', '480p'], ['low.mp4', '360p']]);
+    // Rows sharing codec and encoded size are numbered best-first and keep
+    // their bitrate and the server's claim so the page can tell them apart.
+    const fields = Object.fromEntries(variants.map(v => [v.url.split('/').pop(),
+      [v.tier, v.bitrate, v.declared]]));
+    assert.deepEqual(fields['inflated.mp4'], [1, 1199790, '1080p']);
+    assert.deepEqual(fields['real720.mp4'], [2, 900000, undefined]);
+    assert.deepEqual(fields['tie_big_fast.mp4'], [1, 700000, '540p']);
+    assert.deepEqual(fields['tie_big_slow.mp4'], [2, 500000, '540p']);
+    assert.deepEqual(fields['tie_small.mp4'], [undefined, 900000, undefined]);
+    assert.deepEqual(fields['low.mp4'], [undefined, 200000, undefined]);
   });
 });

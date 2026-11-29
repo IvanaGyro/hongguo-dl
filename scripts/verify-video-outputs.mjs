@@ -252,6 +252,77 @@ try {
     assert.equal(rc, 0, core.UTF8ToString(core._bvc2_last_error()));
     assert.equal(core._bvc2_last_remuxed(), 0);
   }
+  // Issue #35: one series can mix copied and re-encoded episodes. A sized
+  // re-encode matches the copied episodes' resolution, and concat gives each
+  // episode its own parameter sets (in-band, hev1/vvi1) so all decode.
+  {
+    const big = join(dir, 'input-big.mp4');
+    ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=320x192:rate=12', '-f', 'lavfi', '-i',
+      'sine=frequency=660:sample_rate=48000', '-t', '8', '-c:v', 'libx264', '-g', '12',
+      '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', '-y', big]);
+    const sized = async (file, mode, preset, quality, out, remuxed) => {
+      const core = await createModule({});
+      core.FS.writeFile('/in.mp4', readFileSync(file));
+      const rc = await core.ccall('media_convert_sized', 'number',
+        ['string', 'string', 'string', 'number', 'string', 'number', 'number', 'number', 'number'],
+        ['/in.mp4', '/out.mp4', '', mode, preset, quality, threads, 160, 96], { async: true });
+      assert.equal(rc, 0, core.UTF8ToString(core._media_last_error()));
+      assert.equal(core._media_last_remuxed(), remuxed, out + ' remux state');
+      writeFileSync(join(dir, out), core.FS.readFile('/out.mp4'));
+      return join(dir, out);
+    };
+    const join3 = async (files, out) => {
+      const core = await createModule({});
+      files.forEach((file, i) => core.FS.writeFile('/e' + i + '.mp4', readFileSync(file)));
+      core.FS.writeFile('/list.ffconcat', 'ffconcat version 1.0\n' +
+        files.map((_, i) => "file 'e" + i + ".mp4'\n").join(''));
+      const rc = await core.ccall('media_concat', 'number', ['string', 'string'],
+        ['/list.ffconcat', '/joined.mp4'], { async: true });
+      assert.equal(rc, 0, core.UTF8ToString(core._media_last_error()));
+      writeFileSync(join(dir, out), core.FS.readFile('/joined.mp4'));
+      return join(dir, out);
+    };
+    const hevcSized = await sized(big, 5, 'fast', 22, 'sized-hevc.mp4', 0);
+    const video = probe(hevcSized).streams.find(s => s.codec_type === 'video');
+    assert.deepEqual([video.width, video.height], [160, 96]);
+    // Already the requested codec and size: copied, not re-encoded.
+    await sized(hevcInput, 5, 'fast', 22, 'sized-same.mp4', 1);
+    const parts = [hevcInput, hevcSized, hevcInput];
+    const joined = await join3(parts, 'mixed-hevc.mp4');
+    const info = probe(joined), joinedVideo = info.streams.find(s => s.codec_type === 'video');
+    assert.equal(joinedVideo.codec_tag_string, 'hev1');
+    assert.equal(Number(joinedVideo.nb_read_frames), 288);
+    assert(info.streams.some(s => s.codec_type === 'audio'));
+    ffmpeg(['-xerror', '-i', joined, '-f', 'null', '-']);
+    const pixels = file => ffmpeg(['-i', file, '-map', '0:v', '-fps_mode', 'passthrough',
+      '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-']);
+    assert(Buffer.concat(parts.map(pixels)).equals(pixels(joined)),
+      'Every joined episode must decode to its own pictures');
+    // Identical configurations keep the plain copy and the source tag.
+    const plain = probe(await join3([hevcSized, hevcSized], 'plain-hevc.mp4'))
+      .streams.find(s => s.codec_type === 'video');
+    assert.equal(plain.codec_tag_string, 'hvc1');
+    // ByteVC2 copied as VVC next to a VVenC re-encode of another size.
+    const vvcSized = await sized(big, 3, 'faster', 30, 'sized-vvc.mp4', 0);
+    const vvcJoined = await join3([join(dir, 'bvc-remux-true.mp4'), vvcSized], 'mixed-vvc.mp4');
+    const vvcInfo = probe(vvcJoined, true).streams.find(s => s.codec_type === 'video');
+    assert.equal(vvcInfo.codec_name, 'vvc');
+    assert.equal(vvcInfo.codec_tag_string, 'vvi1');
+    if (process.env.VVC_FFMPEG) {
+      assert.equal(Number(vvcInfo.nb_read_frames), 192);
+      execFileSync(process.env.VVC_FFMPEG, ['-nostdin', '-v', 'error', '-xerror', '-i', vvcJoined,
+        '-map', '0:v', '-f', 'null', '-']);
+    }
+    // Different sizes cannot be joined losslessly.
+    const core = await createModule({});
+    core.FS.writeFile('/a.mp4', readFileSync(input));
+    core.FS.writeFile('/b.mp4', readFileSync(big));
+    core.FS.writeFile('/list.ffconcat', "ffconcat version 1.0\nfile 'a.mp4'\nfile 'b.mp4'\n");
+    assert(await core.ccall('media_concat', 'number', ['string', 'string'],
+      ['/list.ffconcat', '/joined.mp4'], { async: true }) < 0);
+    assert.match(core.UTF8ToString(core._media_last_error()), /resolution/);
+    console.log(JSON.stringify({ mixedConcat: ['hevc', 'vvc'], sized: '160x96' }));
+  }
   // bvc2_transcode is ByteVC2-only: an ordinary H.264 MP4 fails cleanly.
   {
     const core = await createModule({});

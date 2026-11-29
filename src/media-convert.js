@@ -48,13 +48,22 @@ function takeWorker(mode) {
   return createWorker();
 }
 
+// Picture size for a re-encode (both even, 16-4096), so an episode encoded
+// to join copied ones has their resolution; anything else keeps the source's.
+export function outputSize(size) {
+  const width = Number(size?.width), height = Number(size?.height);
+  const valid = value => Number.isInteger(value) && value >= 16 && value <= 4096 && value % 2 === 0;
+  return valid(width) && valid(height) ? { width, height } : {};
+}
+
 /**
+ * size: { width, height } of the encoded picture (re-encoding modes only).
  * mode: original/copy (stream copy, CENC decryption), h264, hevc, av1, vvc.
  * tradeoffIndex selects the download speed/size stop; null keeps each
  * encoder's fast defaults (used by playback's ByteVC2 fallback).
  */
 export function convertBytes(bytes, { mode = 'copy', contentKey = null, signal, progress, onProgress,
-  tradeoffIndex = null, h264TradeoffIndex, onResult } = {}) {
+  tradeoffIndex = null, h264TradeoffIndex, onResult, size = null } = {}) {
   if (!(bytes instanceof Uint8Array) || !bytes.length)
     return Promise.reject(errorWith('EMPTY_MEDIA', '沒有收到影片資料'));
   if (bytes.length > MAX_CONVERT_INPUT)
@@ -65,7 +74,8 @@ export function convertBytes(bytes, { mode = 'copy', contentKey = null, signal, 
   const threads = mediaThreads(mediaCoreVariant());
   return runMediaWorkerJob(bytes, {
     request: { mode, key: contentKey || '',
-      ...encoderSettings(mode, tradeoffIndex ?? h264TradeoffIndex ?? null), threads },
+      ...encoderSettings(mode, tradeoffIndex ?? h264TradeoffIndex ?? null), threads,
+      ...(isEncodingMode(mode) ? outputSize(size) : {}) },
     progress, onProgress, signal, onResult, createWorker: () => takeWorker(mode)
   });
 }

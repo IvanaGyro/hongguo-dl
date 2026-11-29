@@ -291,3 +291,24 @@ describe('pass-through renditions', () => {
     assert.equal(browserCanPlayVariant({ contentKey: null }, yes), true);
   });
 });
+
+describe('same-size renditions (Worker tier)', () => {
+  const rows = [
+    { url: 'a', codec: 'hevc', quality: '720p', width: 720, height: 1280, tier: 1, bitrate: 1199790, declared: '1080p' },
+    { url: 'b', codec: 'hevc', quality: '720p', width: 720, height: 1280, tier: 2, bitrate: 900000 },
+    { url: 'c', codec: 'hevc', quality: '480p', width: 480, height: 854 }
+  ];
+  test('stay separate options labelled by bitrate', () => {
+    const options = renditionOptions(rows);
+    assert.deepEqual(options.map(o => o.label), ['720p（1.2 Mbps）', '720p（0.9 Mbps）', '480p']);
+    assert.deepEqual(options.map(o => o.quality), ['720p', '720p#2', '480p']);
+    assert.deepEqual(candidateRenditions(rows, parseRenditionValue(options[1].value)).map(v => v.url), ['b']);
+    assert.deepEqual(candidateRenditions(rows, parseRenditionValue(options[0].value)).map(v => v.url), ['a']);
+    assert.equal(qualityId(rows[1]), '720p#2');
+  });
+  test('Auto keeps the best-first tier order and other episodes fall back to the size', () => {
+    assert.equal(chooseRendition(rows).url, 'a');
+    const single = renditionOptions([rows[2], { ...rows[0], tier: undefined }]);
+    assert.equal(matchingRenditionValue(single, { quality: '720p#2', codec: 'hevc' }), '720p|hevc');
+  });
+});

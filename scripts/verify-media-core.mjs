@@ -16,7 +16,7 @@ for (const name of ['libx264', 'libx265', 'libsvtav1', 'libvvenc', 'bvc2'])
 assert.match(info, /^api=4;threads=(1|128);/);
 assert.equal(core._bvc2_decoder_available(), 1);
 assert.equal(core._cenc_remux_available(), 1);
-for (const name of ['media_convert', 'media_concat', 'media_set_threads', 'bvc2_stream', 'bvc2_play',
+for (const name of ['media_convert', 'media_convert_sized', 'media_concat', 'media_set_threads', 'bvc2_stream', 'bvc2_play',
   'cenc_stream_remux', 'cenc_stream_remux_at'])
   assert.equal(typeof core['_' + name], 'function', name);
 core.FS.writeFile('/bad.mp4', new Uint8Array([1, 2, 3, 4]));

@@ -759,12 +759,23 @@ function parseAppPlayModel(info, vid, inline = false) {
         // (a "1080p", quality_type 1 row encoded at 1280x720). Only the encoded
         // size is honest, so the label comes from it whenever it is known.
         const label = width && height ? `${Math.min(width, height)}p` : quality;
-        return { item, codec, codecRank, quality: label, pixels, width, height, bitrate,
+        return { item, codec, codecRank, quality: label, declared: quality, pixels, width, height, bitrate,
             qualityType: Number.isFinite(qualityType) && item.quality_type !== '' && item.quality_type != null ? qualityType : Infinity };
     // Best first: server tier (quality_type ascending), then encoded size, then bitrate.
     }).sort((a, b) => (a.qualityType === b.qualityType ? 0 : a.qualityType - b.qualityType)
         || b.pixels - a.pixels || b.bitrate - a.bitrate || a.codecRank - b.codecRank);
     if (!rows.length) throw Object.assign(new Error('App 接口未返回本集片源地址'), { code: 'MISSING_MODEL' });
+    // Several rows can share a codec and encoded size (e.g. a "1080p" row
+    // encoded at 720p next to the real 720p one). Number them in best-first
+    // order so the page can offer each as its own choice; a row alone in its
+    // group gets no number.
+    const groups = new Map();
+    for (const row of rows) {
+        const group = row.codec + ':' + row.quality;
+        groups.set(group, [...(groups.get(group) || []), row]);
+    }
+    for (const members of groups.values())
+        if (members.length > 1) members.forEach((row, index) => { row.tier = index + 1; });
     let lastError;
     const variants = [];
     const seen = new Set();
@@ -787,6 +798,9 @@ function parseAppPlayModel(info, vid, inline = false) {
                     seen.add(identity);
                     variants.push({ url, contentKey, codec: row.codec === 'bytevc1' ? 'hevc' : row.codec, source: 'app', vid,
                         userAgent: VIDEO_UA, quality: row.quality,
+                        ...(row.tier ? { tier: row.tier } : {}),
+                        ...(row.bitrate ? { bitrate: row.bitrate } : {}),
+                        ...(row.declared && row.declared !== row.quality ? { declared: row.declared } : {}),
                         ...(row.width && row.height ? { width: row.width, height: row.height } : {}),
                         ...(Number.isFinite(duration) && duration > 0 ? { duration } : {}),
                         ...(keyMissing ? { keyMissing: true } : {}) });

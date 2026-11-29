@@ -178,7 +178,9 @@ async function loadSource(sid, vid, installation = null, deviceLevel = '3') {
     if (!variants.length) throw httpError(404, 'SOURCE_UNAVAILABLE', '本集沒有可用片源');
     return { variants: variants.map(v => ({ url: v.url, codec: v.codec, quality: v.quality,
       contentKey: v.contentKey || null, source: v.source, userAgent: v.userAgent || null, width: v.width || null,
-      height: v.height || null, duration: v.duration || null, ...(v.keyMissing ? { keyMissing: true } : {}) })), sourceChannel: 'app' };
+      height: v.height || null, duration: v.duration || null, ...(v.keyMissing ? { keyMissing: true } : {}),
+      ...(v.tier ? { tier: v.tier } : {}), ...(v.bitrate ? { bitrate: v.bitrate } : {}),
+      ...(v.declared ? { declared: v.declared } : {}) })), sourceChannel: 'app' };
   } catch (e) {
     // Preserve upstream error codes for actionable diagnostics, but never leak request credentials.
     const message = String(e.message || 'App 取源失敗').slice(0, 250);
