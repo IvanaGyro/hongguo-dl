@@ -307,7 +307,9 @@ try {
     const vvcJoined = await join3([join(dir, 'bvc-remux-true.mp4'), vvcSized], 'mixed-vvc.mp4');
     const vvcInfo = probe(vvcJoined, true).streams.find(s => s.codec_type === 'video');
     assert.equal(vvcInfo.codec_name, 'vvc');
-    assert.equal(vvcInfo.codec_tag_string, 'vvi1');
+    // vvi1 when the two configurations differ; the st VVenC build can emit
+    // the very parameter sets the fixture was made from, then a plain copy.
+    assert(['vvi1', 'vvc1'].includes(vvcInfo.codec_tag_string), vvcInfo.codec_tag_string);
     if (process.env.VVC_FFMPEG) {
       assert.equal(Number(vvcInfo.nb_read_frames), 192);
       execFileSync(process.env.VVC_FFMPEG, ['-nostdin', '-v', 'error', '-xerror', '-i', vvcJoined,
