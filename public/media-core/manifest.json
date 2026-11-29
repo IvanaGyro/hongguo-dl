@@ -15,9 +15,9 @@
   },
   "files": {
     "media-core.mjs": "e9851b062c0751d0b31be166bb35ef579c98cf9b6853956f3b9c582c6a27504b",
-    "media-core.wasm": "7786e18091d0007218ff0d0ff2947caae09a3d370f0038486da2b64be38e1d55",
+    "media-core.wasm": "73fe80117f83c388db8c81a8e4bf986b414f40aa237a271289255b2c4fa2239e",
     "media-core-st.mjs": "d5d7b0948df5dacf2681c5529350193154acba841ece6d7710286056d9864cfd",
-    "media-core-st.wasm": "8e5be8bbacc7a22f54d4c18a8f5e8509b31496c9a7f8fff506844c5d6fcbed95"
+    "media-core-st.wasm": "582051af76f2bf88e8020cd04cd0bb10e51287fe28663749973f5e440aef69f1"
   },
   "inputs": {
     "scripts/build-media-core.sh": "c583178d6080c8c4c58ab07177b0f1e019f1120ca45a613078da48e47a8f692c",
