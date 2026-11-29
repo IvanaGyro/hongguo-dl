@@ -27,11 +27,6 @@ try {
       if (url.pathname === '/api/series') return json({ kind: 'series', seriesId: '42', title: 'Slow source fixture',
         total: episodes.length, episodes });
       if (url.pathname === '/api/source') {
-        // Like the real Worker: no public web source, so only App lookups count.
-        if (url.searchParams.get('channel') === 'web') {
-          response.writeHead(404, { ...cors, 'Content-Type': 'application/json' });
-          return response.end(JSON.stringify({ error: { code: 'PUBLIC_SOURCE_UNAVAILABLE', message: 'fixture' } }));
-        }
         const vid = url.searchParams.get('vid'); sourceCalls.set(vid, (sourceCalls.get(vid) || 0) + 1);
         const revision = sourceCalls.get(vid);
         const choices = mode === 'preload-budget' ? [source(vid, 'a-r' + revision), source(vid, 'b-r' + revision)]

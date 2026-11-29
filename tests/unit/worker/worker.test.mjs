@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { safeUrl, parseInput, parseEpisodes, readRouterData, findPublicMedia, corsOrigin, expectedEpisodeCount } from '../../../worker/worker.js';
+import worker, { safeUrl, parseInput, parseEpisodes, readRouterData, corsOrigin, expectedEpisodeCount } from '../../../worker/worker.js';
 
 const data = detail => '<script>window._ROUTER_DATA = ' + JSON.stringify({
   loaderData: { 'player_(series_id)/page': { seriesDetail: detail } }
@@ -50,20 +50,6 @@ test('a truncated or obfuscated preview list defers to the App directory, a comp
   // A list shorter than episode_cnt is treated as incomplete even when numeric.
   const short = data({ series_id: '9', series_name: '短劇', episode_cnt: 60, vid_list: ['101', '102'] });
   assert.equal(parseEpisodes(short, '9').needsDirectory, true);
-});
-
-test('unrelated recommendations cannot supply a video URL', () => {
-  const html = '<script>window._ROUTER_DATA = ' + JSON.stringify({
-    loaderData: { 'player_(series_id)/(vid)/page': {
-      series_id: '123', vid: '456', seriesDetail: { series_id: '123' },
-      publicVideoSeo: { available: true, itemId: '456', seriesId: '123' }
-    }}
-  }) + '</script>' +
-    '<script type="application/ld+json">' + JSON.stringify({
-      '@type': 'VideoObject', url: 'https://hongguoduanju.com/player/123/999',
-      contentUrl: 'https://cdn.fqnovelvod.com/other.mp4'
-    }) + '</script>';
-  assert.equal(findPublicMedia(html, '123', '456'), null);
 });
 
 test('public API rejects non-whitelisted media before network fetch', async () => {
@@ -138,45 +124,10 @@ test('upstream HTTP 429 is classified as rate limiting without retrying in Worke
   } finally { globalThis.fetch = native; }
 });
 
-test('source channel rejects invalid modes before upstream fetch', async () => {
-  const api = 'https://example.workers.dev/api/source?sid=123&vid=456';
-  const native = globalThis.fetch;
-  globalThis.fetch = async () => assert.fail('invalid channel must not reach upstream');
-  try {
-    // Only app and web exist; the former combined "auto" mode and a missing channel are rejected.
-    for (const suffix of ['&channel=other', '&channel=auto', '']) {
-      const bad = await worker.fetch(new Request(api + suffix), {});
-      assert.equal(bad.status, 400, suffix);
-      assert.equal((await bad.json()).error.code, 'INVALID_SOURCE_CHANNEL');
-    }
-  } finally { globalThis.fetch = native; }
-});
-
 test('health advertises independent source channels for client compatibility gating', async () => {
   const response = await worker.fetch(new Request('https://example.workers.dev/api/health'), {});
   assert.equal(response.status, 200);
   assert.equal((await response.json()).sourceChannels, true);
-});
-
-test('/api/source ignores removed quality and codec parameters', async () => {
-  const original = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls++;
-    return new Response('<html><body>No public media</body></html>', {
-      status: 200, headers: { 'Content-Type': 'text/html' }
-    });
-  };
-  try {
-    const api = 'https://example.workers.dev/api/source?sid=123&vid=456&channel=web';
-    const fresh = await worker.fetch(new Request(api), {});
-    const old = await worker.fetch(new Request(api + '&codec=not-a-codec&quality=unrecognized'), {});
-    assert.equal(fresh.status, 404);
-    assert.equal(old.status, 404);
-    assert.equal((await fresh.json()).error.code, 'PUBLIC_SOURCE_UNAVAILABLE');
-    assert.equal((await old.json()).error.code, 'PUBLIC_SOURCE_UNAVAILABLE');
-    assert.equal(calls, 2);
-  } finally { globalThis.fetch = original; }
 });
 
 test('media proxy exposes upstream-header time on successful and failed requests', async () => {

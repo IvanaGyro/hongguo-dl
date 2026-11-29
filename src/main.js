@@ -32,7 +32,6 @@ import { createEpisodeSourceStore } from './episode-source-store.js';
 import { initialDownloadQualityEpisode } from './download-quality-options.js';
 import { ENCODER_TRADEOFFS, ENCODER_NAMES, DEFAULT_TRADEOFFS, encoderTradeoff, tradeoffIndex,
   tradeoffSuffix, isEncodingMode, jobTradeoffIndex } from './encoder-tradeoff.js';
-import { raceSourceQueries } from './source-race.js';
 import { exportQueue, orderQueueSelection } from './queue-export.js';
 import { readDownload, storeDownload, removeDownload } from './download-store.js';
 import { episodeFileName, originalExtension, filenameExtension, episodeDisplayTitle } from './naming.js';
@@ -379,7 +378,7 @@ const sourceDeviceRecovery = createSourceDeviceRecovery({ devices: playbackDevic
   onEvent: (phase, fields) => playbackDiagnostics.log('device.lifecycle', { phase, ...fields }) });
 async function apiJson(route, signal, onWait = () => 0) {
   let stepAttempt = 0;
-  const sourcePhase = route.includes("channel=app") ? "source-app" : route.includes("channel=web") ? "source-web" : "source-auto";
+  const sourcePhase = "source-app";
   const headers = { Accept: 'application/json' };
   if (route.startsWith('/api/search?')) {
     // Search signs with this browser's installation but never rotates it or
@@ -390,7 +389,7 @@ async function apiJson(route, signal, onWait = () => 0) {
       return request(await playbackDevices.ensure(apiRoute(route), capabilities.deviceProfile));
     return request();
   }
-  if (route.startsWith('/api/source?') && !route.includes('channel=web')) {
+  if (route.startsWith('/api/source?')) {
     await supportsIndependentSourceChannels();
     const capabilities = await sourceChannelProbe;
     if (capabilities?.deviceSessions === true && typeof capabilities.deviceProfile === 'string') {
@@ -464,15 +463,15 @@ async function resolveSourceFromNetwork(seriesId, vid, signal = new AbortControl
       elapsedMs: performance.now() - started
     });
   }, 2000);
-  // /api/source takes only sid, vid and channel (app | web); every rendition is
+  // /api/source takes only sid and vid; every rendition is
   // returned and quality/codec are selected locally.
   const endpoint = '/api/source?sid=' + encodeURIComponent(seriesId) +
     '&vid=' + encodeURIComponent(vid);
-  const requestChannel = async channel => {
+  const requestApp = async channel => {
     const begin = performance.now();
     trace('source.channel.request', { channel });
     try {
-      const data = await apiJson(endpoint + '&channel=' + channel, signal, (phase, fields) => updateWait(channel, phase, fields));
+      const data = await apiJson(endpoint, signal, (phase, fields) => updateWait(channel, phase, fields));
       trace('source.channel.ready', {
         channel, elapsedMs: performance.now() - begin,
         variants: data?.variants?.length || 0
@@ -493,17 +492,12 @@ async function resolveSourceFromNetwork(seriesId, vid, signal = new AbortControl
       updateWait('health', null);
       if (signal?.aborted) throw errorWith('CANCELED', '已切換影片');
       trace('source.api.independent', { supported });
-      const { winner, later } = await raceSourceQueries([
-        { route: 'web', run: () => requestChannel('web') },
-        { route: 'app', run: () => requestChannel('app') }
-      ]);
+      const data = await requestApp();
       trace('source.api.response', {
         elapsedMs: performance.now() - started,
-        channel: winner.route, variants: winner.variants.length
+        channel: 'app', variants: data?.variants?.length || 0
       });
-      const lateVariants = later.then(sources =>
-        sources.flatMap(item => item.variants || []));
-      return { ...winner.data, lateVariants };
+      return data;
     }
   } catch (error) {
     trace('source.api.failed', {

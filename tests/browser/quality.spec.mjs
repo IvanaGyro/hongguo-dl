@@ -35,36 +35,6 @@ test('the player offers only renditions this browser can play; downloads offer a
   await expect(page.locator('#quality option')).toHaveText(['最佳可取得', '1080p', '720p（H.264）', '720p（ByteVC2）']);
 });
 
-test('a rendition list that arrives later extends the menu without changing what plays', async ({ app, page, context }) => {
-  await emulate(context);
-  app.fault('media', HELD);
-  app.health = { ok: true, sourceChannels: true };
-  let releaseApp;
-  const appHeld = new Promise(resolve => { releaseApp = resolve; });
-  // The public web list answers first; the App list arrives later.
-  app.fault('source', async ({ n }) => { if (n >= 1) await appHeld; });
-  app.addSeries(42, { title: 'Late list', episodes: [[
-    variant('clear.mp4', { quality: '720p', codec: 'h264' }), variant('clear.mp4', { quality: '360p', codec: 'h264' })
-  ]] });
-  // The App list adds HEVC at the same 720p tier and a 1080p tier.
-  const late = [variant('clear.mp4', { quality: '1080p', codec: 'h264' }), variant('cenc.mp4', { quality: '720p', codec: 'hevc' })];
-  await context.route(url => url.pathname === '/api/source' && url.searchParams.get('channel') === 'app', async route => {
-    await appHeld;
-    await route.fulfill({ json: { variants: late.map(({ media, ...v }) => v) } });
-  });
-  await page.goto('./');
-  await app.open(42);
-  await expect.poll(() => options(page)).toEqual(['自動最佳', '720p', '360p']);
-  await openQualityMenu(page);
-  releaseApp();
-  await expect(page.locator('#player-quality-options button')).toHaveText(
-    ['自動最佳✓', '1080p', '720p（H.264）', '720p（HEVC）', '360p']);
-  await expect(page.locator('#player-quality')).toHaveValue('auto');
-  // The playback diagnostics panel lists each source the player switched to.
-  const log = await page.locator('#playback-log').inputValue();
-  expect(log.match(/source\.selected/g), 'the first selection is kept').toHaveLength(1);
-});
-
 test('a manual quality lasts for the session and resets for a new series or a reload', async ({ app, page, context }) => {
   // Real clear media here: a request held across a reload is reported by
   // WebKit as an uncaught access-control error, which says nothing about
