@@ -87,7 +87,7 @@
           <h3 class="download-section-heading">下載設定</h3>
           <div class="settings">
             <label>畫質 <select id="quality"><option value="auto">最佳可取得</option></select></label>
-            <label>輸出 <select id="output-mode"><option value="original">保留原始編碼（加密時須解密／封裝）</option><option value="copy">無損封裝 MP4</option><option value="h264">H.264 MP4</option><option value="hevc">H.265 / HEVC MP4</option><option value="av1">AV1 MP4（SVT-AV1，較慢）</option><option value="vvc">VVC / H.266 MP4（最慢）</option></select></label>
+            <label>輸出 <select id="output-mode"><option value="hevc" selected>H.265 / HEVC（原始編碼，不重新編碼）</option><option value="h264">H.264</option><option value="av1">AV1（SVT-AV1，較慢）</option><option value="vvc">VVC / H.266（最慢）</option><option value="original" hidden disabled>保留原始檔（媒體直連）</option></select></label>
             <label>同時下載 <select id="concurrency"><option value="1">1 集</option><option value="2" selected>2 集</option><option value="3">3 集</option></select></label>
           </div>
           <div id="encode-tradeoff" class="encode-tradeoff" hidden>

@@ -37,10 +37,15 @@ async function convert(data) {
   wasm.FS.writeFile(input, normalized.bytes);
   progress({ phase: 'transcoding' });
   try {
-    const code = await wasm.ccall('media_convert', 'number',
-      ['string', 'string', 'string', 'number', 'string', 'number', 'number'],
-      [input, output, data.key || '', CONVERT_MODES[data.mode], data.preset || '',
-        Number(data.quality) | 0, threads], { async: true });
+    const args = [input, output, data.key || '', CONVERT_MODES[data.mode], data.preset || '',
+      Number(data.quality) | 0, threads];
+    const types = ['string', 'string', 'string', 'number', 'string', 'number', 'number'];
+    // A core published before media_convert_sized keeps the source size.
+    const sized = data.width && data.height && typeof wasm._media_convert_sized === 'function';
+    const code = sized
+      ? await wasm.ccall('media_convert_sized', 'number', [...types, 'number', 'number'],
+        [...args, data.width | 0, data.height | 0], { async: true })
+      : await wasm.ccall('media_convert', 'number', types, args, { async: true });
     if (code !== 0) throw new Error(error(wasm, code));
     progress({ phase: 'finalizing' });
     return { bytes: wasm.FS.readFile(output), remuxed: wasm._media_last_remuxed() === 1 };

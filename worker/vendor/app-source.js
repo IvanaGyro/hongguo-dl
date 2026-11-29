@@ -744,7 +744,7 @@ async function fetchAppPlayUrlFresh(vid, options) {
 function parseAppPlayModel(info, vid, inline = false) {
     if (!info) throw Object.assign(new Error('App 接口未返回本集片源模型'), { code: 'MISSING_MODEL' });
     const duration = Number(info.video_duration);
-    const rows = Object.values(info?.video_list || {}).filter(item => item && (item.main_url || item.backup_url || Array.isArray(item.backup_url_list))).map(item => {
+    const rows = Object.entries(info?.video_list || {}).filter(([, item]) => item && (item.main_url || item.backup_url || Array.isArray(item.backup_url_list))).map(([key, item]) => {
         const codec = str(item.codec_type || item.video_meta?.codec_type).toLowerCase();
         const codecRank = ['h264', 'avc', 'avc1'].includes(codec) ? 0 : ['hevc', 'h265', 'hvc1', 'hev1', 'bytevc1'].includes(codec) ? 1 : codec === 'bytevc2' ? 2 : 3;
         const quality = str(item.quality_desc || item.definition || item.video_meta?.definition || item.height || item.vheight);
@@ -759,7 +759,7 @@ function parseAppPlayModel(info, vid, inline = false) {
         // (a "1080p", quality_type 1 row encoded at 1280x720). Only the encoded
         // size is honest, so the label comes from it whenever it is known.
         const label = width && height ? `${Math.min(width, height)}p` : quality;
-        return { item, codec, codecRank, quality: label, pixels, width, height, bitrate,
+        return { item, key, codec, codecRank, quality: label, declared: quality, pixels, width, height, bitrate,
             qualityType: Number.isFinite(qualityType) && item.quality_type !== '' && item.quality_type != null ? qualityType : Infinity };
     // Best first: server tier (quality_type ascending), then encoded size, then bitrate.
     }).sort((a, b) => (a.qualityType === b.qualityType ? 0 : a.qualityType - b.qualityType)
@@ -787,6 +787,11 @@ function parseAppPlayModel(info, vid, inline = false) {
                     seen.add(identity);
                     variants.push({ url, contentKey, codec: row.codec === 'bytevc1' ? 'hevc' : row.codec, source: 'app', vid,
                         userAgent: VIDEO_UA, quality: row.quality,
+                        // Row facts for the page, which tells same-size rows apart.
+                        row: String(row.key),
+                        ...(Number.isFinite(row.qualityType) ? { qualityType: row.qualityType } : {}),
+                        ...(row.bitrate ? { bitrate: row.bitrate } : {}),
+                        ...(row.declared && row.declared !== row.quality ? { declared: row.declared } : {}),
                         ...(row.width && row.height ? { width: row.width, height: row.height } : {}),
                         ...(Number.isFinite(duration) && duration > 0 ? { duration } : {}),
                         ...(keyMissing ? { keyMissing: true } : {}) });

@@ -182,12 +182,12 @@ if [[ $VARIANT == mt ]]; then
 else
   LINK_THREAD=(-sMAXIMUM_MEMORY=2147483648)
 fi
-EXPORTS="['_media_core_info','_media_set_threads','_media_convert','_media_concat','_media_last_error',\
+EXPORTS="['_media_core_info','_media_set_threads','_media_convert','_media_convert_sized','_media_concat','_media_last_error',\
 '_media_last_remuxed','_bvc2_transcode','_bvc2_decoder_available','_bvc2_last_error','_bvc2_convert',\
 '_bvc2_convert_h264','_bvc2_stream','_bvc2_last_remuxed','_bvc2_play','_cenc_stream_remux',\
 '_cenc_stream_remux_at','_cenc_remux_available','_cenc_remux_error']"
 emcc "$ROOT/scripts/media-core/transcoder.c" "$ROOT/scripts/media-core/cenc-remux.c" \
-  "$ROOT/scripts/media-core/avio.c" \
+  "$ROOT/scripts/media-core/avio.c" "$ROOT/scripts/media-core/concat.c" \
   -O3 -msimd128 $THREAD -I"$LREM" -I"$ROOT/scripts/media-core" \
   -L"$LREM/libavformat" -L"$LREM/libavcodec" -L"$LREM/libavutil" -L"$LREM/libswscale" -L"$PREFIX/lib" \
   -Wl,--start-group -lavformat -lavcodec -lswscale -lavutil \

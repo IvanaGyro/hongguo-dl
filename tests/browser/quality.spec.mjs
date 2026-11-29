@@ -32,7 +32,8 @@ test('the player offers only renditions this browser can play; downloads offer a
   await app.open(42);
   await expect.poll(() => options(page)).toEqual(['自動最佳', '1080p', '720p']);
   await app.mode('download');
-  await expect(page.locator('#quality option')).toHaveText(['最佳可取得', '1080p', '720p（H.264）', '720p（ByteVC2）']);
+  // The default H.265 output picks the source codec itself: qualities only.
+  await expect(page.locator('#quality option')).toHaveText(['最佳可取得', '1080p', '720p']);
 });
 
 test('a manual quality lasts for the session and resets for a new series or a reload', async ({ app, page, context }) => {

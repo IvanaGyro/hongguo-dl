@@ -14,17 +14,17 @@
     "st": "single-thread"
   },
   "files": {
-    "media-core.mjs": "8f433d628b86e3376015f9c656a7203d0a6c52cdff9922b6b739935750e8fb34",
-    "media-core.wasm": "a27e3a7dfdf443349cc755c5569a06039af722eadcf607673919c9f1c511c2df",
-    "media-core-st.mjs": "ba9e6f98f199225f629ffcce1f0094a4cc0fdff23c66b14261a9d6313cfb7bab",
-    "media-core-st.wasm": "f1595d32aa89a5754f6c1a12345b55a1b0d6a64809c8487fb39a43cd3874301e"
+    "media-core.mjs": "e9851b062c0751d0b31be166bb35ef579c98cf9b6853956f3b9c582c6a27504b",
+    "media-core.wasm": "7786e18091d0007218ff0d0ff2947caae09a3d370f0038486da2b64be38e1d55",
+    "media-core-st.mjs": "d5d7b0948df5dacf2681c5529350193154acba841ece6d7710286056d9864cfd",
+    "media-core-st.wasm": "8e5be8bbacc7a22f54d4c18a8f5e8509b31496c9a7f8fff506844c5d6fcbed95"
   },
   "inputs": {
-    "scripts/build-media-core.sh": "6a6abbeb42c0b83e694c4a64bdcc38893e07ae41bd636b607e1508f43441fc1a",
+    "scripts/build-media-core.sh": "c583178d6080c8c4c58ab07177b0f1e019f1120ca45a613078da48e47a8f692c",
     "scripts/media-core/avio.c": "ae2ead1d93bc1cffee2ee2be4a6143fcbaae80641108058d15133f5dbef8529d",
     "scripts/media-core/avio.h": "8eeb35001e42845400e77b6642e3db765d382270c5543e1ef3875d15f0ac6378",
     "scripts/media-core/cenc-remux.c": "a646b13012ce93451bda1b63612f20f5ada531edee4d633b981010562402265f",
-    "scripts/media-core/transcoder.c": "5e9f62bea9966d35891fd37b04f08d4fab7a4f3ca21666a91e2c3ed23e1f3bb8",
+    "scripts/media-core/transcoder.c": "d159c91140c1c5c7b94333d2bb406ac93a7bc15d09de26772015769af68de786",
     "scripts/patch-bvc2-mov.py": "bc527a9da819bec2b172f8d83d678ab62f0aafc496d72a133ec0153c1506deda",
     "scripts/patch-x265-single-thread.py": "f60854a47f868b1aaec1359efc0186eef5ddc8fe3b0da1e3cb75e8b0764c4e67",
     "scripts/patches/svt-av1/0001-wasm-wiener-kernel-pointers.patch": "9241a810f2534787c3e8c1ac5faa0ffc035889088c4cc93e5c595b20dce5d01d",

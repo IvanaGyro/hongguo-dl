@@ -8,7 +8,46 @@ export function codecId(value) {
   if (['bytevc2', 'bvc2'].includes(v)) return 'bytevc2';
   return '';
 }
+// Number App rows that share a codec and encoded size (e.g. a "1080p" row
+// encoded at 720p next to the real 720p one), best first: server tier
+// (quality_type), then bitrate. Each URL of a row carries the Worker's `row`
+// key; a row alone in its group, or a Worker without row keys, gets none.
+export function numberSameSizeRows(variants) {
+  const rows = new Map();
+  for (const [index, variant] of (variants || []).entries()) {
+    if (variant?.row == null) continue;
+    const row = rows.get(variant.row) || { index, variant, members: [] };
+    row.members.push(variant);
+    rows.set(variant.row, row);
+  }
+  const groups = new Map();
+  for (const row of rows.values()) {
+    const group = (codecId(row.variant.codec) || String(row.variant.codec)) + ':' + baseQualityId(row.variant);
+    groups.set(group, [...(groups.get(group) || []), row]);
+  }
+  const tiers = new Map();
+  const rank = value => Number.isFinite(Number(value)) && value !== null ? Number(value) : Infinity;
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    members.sort((a, b) => (rank(a.variant.qualityType) - rank(b.variant.qualityType) || 0) ||
+      (Number(b.variant.bitrate) || 0) - (Number(a.variant.bitrate) || 0) || a.index - b.index)
+      .forEach((row, i) => tiers.set(row.variant.row, i + 1));
+  }
+  return (variants || []).map(variant => {
+    const { tier, ...rest } = variant || {};
+    return tiers.has(variant?.row) ? { ...rest, tier: tiers.get(variant.row) } : rest;
+  });
+}
+// numberSameSizeRows() sets `tier` on same-size rows. The second and later keep a "#n" suffix so they stay
+// separate choices; parseInt() of the id is still the height.
 export function qualityId(variant) {
+  const base = baseQualityId(variant);
+  const tier = Number(variant?.tier);
+  return base && Number.isInteger(tier) && tier > 1 ? base + '#' + tier : base;
+}
+export const qualityHeight = quality => Number.parseInt(quality, 10) || 0;
+export const baseQuality = quality => String(quality || '').replace(/#\d+$/, '');
+function baseQualityId(variant) {
   const q = String(variant?.quality || '').toLowerCase();
   const match = /(\d{3,4})p/.exec(q);
   const dimension = Math.min(Number(variant?.width), Number(variant?.height));
@@ -45,8 +84,8 @@ export function candidateRenditions(variants, { quality = 'auto', codec = 'auto'
     candidates = exact.length ? exact : candidates.filter(v => !qualityId(v));
   }
   return candidates.sort((a, b) =>
-    (Number.parseInt(qualityId(b) || '0', 10) -
-     Number.parseInt(qualityId(a) || '0', 10)) ||
+    (qualityHeight(qualityId(b)) - qualityHeight(qualityId(a))) ||
+    ((Number(a.tier) || 0) - (Number(b.tier) || 0)) ||
     (['h264', 'hevc', 'bytevc2'].indexOf(codecId(a.codec)) -
      ['h264', 'hevc', 'bytevc2'].indexOf(codecId(b.codec))));
 }
@@ -156,6 +195,8 @@ export function untriedPlaybackRendition(variants, preferences, canPlayType,
 
 // One option per advertised quality/codec pair; duplicate CDN URLs are not
 // separate choices. Codec labels are useful only for ambiguous quality tiers.
+// Same-size rows of one codec (Worker `tier`) are separate options labelled
+// by bitrate, or by the tier the server claimed when no bitrate is known.
 export function renditionOptions(variants = []) {
   const names = { h264: 'H.264', hevc: 'HEVC', bytevc2: 'ByteVC2' };
   const pairs = new Map();
@@ -163,15 +204,22 @@ export function renditionOptions(variants = []) {
     const quality = qualityId(variant), codec = codecId(variant.codec) || 'auto';
     if (!quality) continue;
     const value = renditionValue(quality, codec);
-    pairs.set(value, { value, quality, codec });
+    if (!pairs.has(value)) pairs.set(value, { value, quality, codec, tier: Number(variant.tier) || 0,
+      bitrate: Number(variant.bitrate) || 0, declared: variant.declared || '' });
   }
-  return [...pairs.values()].sort((a, b) =>
-    parseInt(b.quality, 10) - parseInt(a.quality, 10) ||
-    ['h264', 'hevc', 'bytevc2', 'auto'].indexOf(a.codec) -
-    ['h264', 'hevc', 'bytevc2', 'auto'].indexOf(b.codec))
-    .map(option => ({ ...option, label: option.quality +
-      ([...pairs.values()].filter(item => item.quality === option.quality).length > 1
-        ? '（' + (names[option.codec] || '自動') + '）' : '') }));
+  const all = [...pairs.values()];
+  const order = ['h264', 'hevc', 'bytevc2', 'auto'];
+  return all.sort((a, b) =>
+    qualityHeight(b.quality) - qualityHeight(a.quality) ||
+    order.indexOf(a.codec) - order.indexOf(b.codec) || a.tier - b.tier)
+    .map(({ value, quality, codec, tier, bitrate, declared }) => {
+      const base = baseQuality(quality);
+      const codecs = new Set(all.filter(item => baseQuality(item.quality) === base).map(item => item.codec));
+      const details = [codecs.size > 1 && (names[codec] || '自動'),
+        tier && (bitrate ? (bitrate / 1e6).toFixed(bitrate >= 1e7 ? 0 : 1) + ' Mbps'
+          : declared ? '標示 ' + declared : '#' + tier)].filter(Boolean);
+      return { value, quality, codec, label: base + (details.length ? '（' + details.join(' · ') + '）' : '') };
+    });
 }
 export function renditionValue(quality = 'auto', codec = 'auto') {
   return quality === 'auto' && codec === 'auto' ? 'auto' : quality + '|' + codec;
@@ -185,7 +233,10 @@ export function parseRenditionValue(value = 'auto') {
 export function matchingRenditionValue(options, selection = {}) {
   const exact = renditionValue(selection.quality, selection.codec);
   return options.find(option => option.value === exact)?.value ||
-    options.find(option => option.quality === selection.quality)?.value || null;
+    options.find(option => option.quality === selection.quality)?.value ||
+    // Another episode may number its same-size rows differently.
+    (selection.quality !== baseQuality(selection.quality) &&
+      options.find(option => option.quality === baseQuality(selection.quality))?.value) || null;
 }
 
 // Episode changes carry a quality, not an old codec constraint. Within an
