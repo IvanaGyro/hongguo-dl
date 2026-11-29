@@ -294,7 +294,7 @@ try {
     assert.equal(Number(joinedVideo.nb_read_frames), 288);
     assert(info.streams.some(s => s.codec_type === 'audio'));
     ffmpeg(['-xerror', '-i', joined, '-f', 'null', '-']);
-    const pixels = file => ffmpeg(['-i', file, '-map', '0:v', '-fps_mode', 'passthrough',
+    const pixels = file => ffmpeg(['-i', file, '-map', '0:v', '-vsync', 'passthrough',
       '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-']);
     assert(Buffer.concat(parts.map(pixels)).equals(pixels(joined)),
       'Every joined episode must decode to its own pictures');
