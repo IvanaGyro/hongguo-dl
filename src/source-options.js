@@ -8,8 +8,37 @@ export function codecId(value) {
   if (['bytevc2', 'bvc2'].includes(v)) return 'bytevc2';
   return '';
 }
-// Rows that share a codec and encoded size are numbered by the Worker
-// (`tier`, best first). The second and later keep a "#n" suffix so they stay
+// Number App rows that share a codec and encoded size (e.g. a "1080p" row
+// encoded at 720p next to the real 720p one), best first: server tier
+// (quality_type), then bitrate. Each URL of a row carries the Worker's `row`
+// key; a row alone in its group, or a Worker without row keys, gets none.
+export function numberSameSizeRows(variants) {
+  const rows = new Map();
+  for (const [index, variant] of (variants || []).entries()) {
+    if (variant?.row == null) continue;
+    const row = rows.get(variant.row) || { index, variant, members: [] };
+    row.members.push(variant);
+    rows.set(variant.row, row);
+  }
+  const groups = new Map();
+  for (const row of rows.values()) {
+    const group = (codecId(row.variant.codec) || String(row.variant.codec)) + ':' + baseQualityId(row.variant);
+    groups.set(group, [...(groups.get(group) || []), row]);
+  }
+  const tiers = new Map();
+  const rank = value => Number.isFinite(Number(value)) && value !== null ? Number(value) : Infinity;
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    members.sort((a, b) => (rank(a.variant.qualityType) - rank(b.variant.qualityType) || 0) ||
+      (Number(b.variant.bitrate) || 0) - (Number(a.variant.bitrate) || 0) || a.index - b.index)
+      .forEach((row, i) => tiers.set(row.variant.row, i + 1));
+  }
+  return (variants || []).map(variant => {
+    const { tier, ...rest } = variant || {};
+    return tiers.has(variant?.row) ? { ...rest, tier: tiers.get(variant.row) } : rest;
+  });
+}
+// numberSameSizeRows() sets `tier` on same-size rows. The second and later keep a "#n" suffix so they stay
 // separate choices; parseInt() of the id is still the height.
 export function qualityId(variant) {
   const base = baseQualityId(variant);

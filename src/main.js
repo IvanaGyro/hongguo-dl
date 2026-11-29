@@ -42,7 +42,7 @@ import { triggerArchiveDownload } from './archive-download.js';
 import { recordFailure } from './retry.js';
 import { isSearchKeyword, searchRoute, searchCardsHtml, mergeSearchItems } from './series-search.js';
 import { interruptQueueOnPageHide } from './queue-lifecycle.js';
-import { renditionOptions, parseRenditionValue, matchingRenditionValue, codecId } from './source-options.js';
+import { renditionOptions, numberSameSizeRows, parseRenditionValue, matchingRenditionValue, codecId } from './source-options.js';
 import { readMediaBody } from './media-body.js';
 import { createMediaDownload } from './media-download.js';
 import { inspectCodecCapabilities } from './codec-diagnostics.js';
@@ -350,13 +350,24 @@ function renderRecentSeries() {
 }
 // Opening a series keeps the current mode: in watch mode it plays, in
 // download mode the episode list stays ready to queue.
+// Series downloads offer H.265 (the original codec, copied) and re-encodes.
+// A direct media link can be any format: there "keep the file" is offered.
+function updateOutputChoices() {
+  const select = $('output-mode'), direct = series?.kind === 'direct';
+  const original = select.querySelector('option[value="original"]');
+  original.hidden = original.disabled = !direct;
+  if (direct) select.value = 'original';
+  else if (select.value === 'original') select.value = 'hevc';
+  select.dispatchEvent(new Event('change'));
+}
 function showSeries(result) {
   player?.stop();
   series = { ...result, episodes: result.episodes.map(x => ({ ...x, url: x.url || null })) };
   selected = new Set(series.episodes.filter(ep => ep.available !== false).map(ep => ep.vid));
   episodePage = 0;
   lastFollowedEpisode = null;
-  void loadDownloadQualitySample(series);
+  downloadQualityLoaded = null;
+  updateOutputChoices();
   $('series-title').textContent = series.title || '未命名短劇';
   document.title = (series.title || '短劇') + ' · Hongguo DL';
   $('series').hidden = false;
@@ -380,6 +391,9 @@ function setMode(mode) {
   $('download-controls').hidden = currentMode === 'play';
   $('player-panel').hidden = currentMode !== 'play' || !series;
   if (series) renderEpisodes();
+  // The download menu's sample source (at the download device level) is
+  // only fetched once download mode is open, never while watching.
+  if (currentMode === 'download' && series) ensureDownloadQualitySample();
   if (currentMode === 'play' && series) player?.activate();
   else player?.deactivate();
 }
@@ -507,6 +521,8 @@ async function resolveSourceFromNetwork(seriesId, vid, signal = new AbortControl
       if (signal?.aborted) throw errorWith('CANCELED', '已切換影片');
       trace('source.api.independent', { supported });
       const data = await requestApp();
+      // Tell same-size App rows apart here, not in the Worker.
+      if (Array.isArray(data?.variants)) data.variants = numberSameSizeRows(data.variants);
       trace('source.api.response', {
         elapsedMs: performance.now() - started,
         channel: 'app', variants: data?.variants?.length || 0
@@ -539,6 +555,13 @@ function renderDownloadQualityChoices(variants) {
   if (downloadQualitySeriesId === String(series?.seriesId))
     select.title = choices.length ? '以一集取得可用畫質；其他集數優先匹配畫質，缺少時改用自動最佳'
       : '這個集數尚未提供可辨識的畫質';
+}
+let downloadQualityLoaded = null;
+function ensureDownloadQualitySample() {
+  const key = series.seriesId + ':' + downloadDeviceLevel($('output-mode').value);
+  if (downloadQualityLoaded === key) return;
+  downloadQualityLoaded = key;
+  void loadDownloadQualitySample(series);
 }
 async function loadDownloadQualitySample(target) {
   const sequence = ++sampleRequestToken;
@@ -928,12 +951,12 @@ async function streamToDestination(job, source, signal) {
 const batchSizes = new Map();
 function batchSize(job) {
   if (!job.groupId) return Promise.resolve(null);
-  const key = job.groupId + ':' + job.mode;
+  const key = job.groupId + ':' + job.mode + ':' + job.quality;
   if (!batchSizes.has(key)) {
     const members = orderQueueSelection(jobs.filter(j => j.groupId === job.groupId &&
       j.mode === job.mode && j.vid !== 'direct'));
     const deviceLevel = downloadDeviceLevel(job.mode);
-    batchSizes.set(key, batchReference(members, { mode: job.mode,
+    batchSizes.set(key, batchReference(members, { mode: job.mode, quality: job.quality,
       sourceFor: member => getSource(member.seriesId, member.vid, undefined, { complete: true, deviceLevel }) }));
   }
   return batchSizes.get(key);
@@ -1213,11 +1236,13 @@ $('output-mode').addEventListener('change', () => {
   updateEncodeTradeoff();
   const mode = $('output-mode').value;
   const level = downloadDeviceLevel(mode), encoding = isEncodingMode(mode);
-  if (series && (level !== qualityMenuLevel || encoding !== qualityMenuEncoding)) {
+  if (series && currentMode === 'download' && (level !== qualityMenuLevel || encoding !== qualityMenuEncoding)) {
     const cached = downloadQualitySampleVid &&
       sourceStore.peek(series.seriesId, downloadQualitySampleVid, level);
-    if (cached) renderDownloadQualityChoices(cached);
-    else void loadDownloadQualitySample(series);
+    if (cached) {
+      downloadQualityLoaded = series.seriesId + ':' + level;
+      renderDownloadQualityChoices(cached);
+    } else ensureDownloadQualitySample();
   }
   qualityMenuLevel = level; qualityMenuEncoding = encoding;
 });

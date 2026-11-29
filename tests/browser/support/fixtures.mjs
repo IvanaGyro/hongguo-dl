@@ -21,6 +21,8 @@ const video = seconds => ['-f', 'lavfi', '-i', `testsrc2=size=480x270:rate=12:du
   '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=44100:duration=${seconds}`,
   '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-g', '12', '-pix_fmt', 'yuv420p',
   '-c:a', 'aac', '-b:a', '64k', '-shortest'];
+const hevc = args => args.map(arg => arg === 'libx264' ? 'libx265' : arg)
+  .flatMap(arg => arg === 'libx265' ? [arg, '-tag:v', 'hvc1', '-x265-params', 'log-level=error'] : [arg]);
 const encrypt = ['-encryption_scheme', 'cenc-aes-ctr', '-encryption_key', KEY, '-encryption_kid', KID];
 const ffmpeg = (args, out) => execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error',
   ...args, '-movflags', '+faststart', '-y', out], { stdio: 'inherit' });
@@ -29,6 +31,9 @@ const RECIPES = {
   'clear-short.mp4': out => ffmpeg(video(4), out),
   'clear.mp4': out => ffmpeg(video(180), out),
   'cenc-short.mp4': out => ffmpeg([...video(4), ...encrypt], out),
+  // Series downloads default to H.265 (the CDN's own codec), which is copied.
+  'clear-short-hevc.mp4': out => ffmpeg([...hevc(video(4))], out),
+  'cenc-short-hevc.mp4': out => ffmpeg([...hevc(video(4)), ...encrypt], out),
   'cenc-medium.mp4': out => ffmpeg([...video(20), ...encrypt], out),
   'clear-portrait.mp4': out => ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=270x480:rate=12:duration=20',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p'], out),

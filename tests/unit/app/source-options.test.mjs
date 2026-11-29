@@ -14,7 +14,8 @@ import {
   chooseRendition,
   qualityId,
   renditionForAttempt,
-  codecsAtQuality
+  codecsAtQuality,
+  numberSameSizeRows
 } from '../../../src/source-options.js';
 
 describe('automatic quality', () => {
@@ -311,4 +312,23 @@ describe('same-size renditions (Worker tier)', () => {
     const single = renditionOptions([rows[2], { ...rows[0], tier: undefined }]);
     assert.equal(matchingRenditionValue(single, { quality: '720p#2', codec: 'hevc' }), '720p|hevc');
   });
+});
+
+test('the page numbers same-size App rows by server tier, then bitrate', () => {
+  const row = (name, fields) => ({ url: name, row: name.split('-')[0], codec: 'hevc', width: 720, height: 1280,
+    quality: '720p', ...fields });
+  const numbered = numberSameSizeRows([
+    row('real-main', { qualityType: 10, bitrate: 900000 }),
+    row('inflated-main', { qualityType: 1, bitrate: 1199790, declared: '1080p' }),
+    row('real-backup', { qualityType: 10, bitrate: 900000 }),
+    row('slow-main', { qualityType: 10, bitrate: 500000 }),
+    { ...row('alone-main', { qualityType: 20 }), width: 480, height: 854, quality: '480p' },
+    { ...row('other-main', { qualityType: 10 }), codec: 'bytevc2' }
+  ]);
+  assert.deepEqual(numbered.map(v => [v.url, v.tier]), [['real-main', 2], ['inflated-main', 1],
+    ['real-backup', 2], ['slow-main', 3], ['alone-main', undefined], ['other-main', undefined]]);
+  assert.deepEqual(renditionOptions(numbered).map(o => o.label),
+    ['720p（HEVC · 1.2 Mbps）', '720p（HEVC · 0.9 Mbps）', '720p（HEVC · 0.5 Mbps）', '720p（ByteVC2）', '480p']);
+  // A Worker without row keys: nothing is numbered.
+  assert.deepEqual(numberSameSizeRows([{ url: 'a', codec: 'hevc', quality: '720p' }]), [{ url: 'a', codec: 'hevc', quality: '720p' }]);
 });

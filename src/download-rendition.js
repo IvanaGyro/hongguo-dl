@@ -7,8 +7,12 @@
 //  - H.265 output asks for level 1 (H.265 at every quality, copied);
 //  - VVC and every other output ask for level 3 (ByteVC2 is H.266 syntax
 //    and is re-muxed to VVC without re-encoding).
+// H.265 output is also the "original codec" choice: at level 1 every
+// rendition is H.265, so every episode is copied (decrypted and muxed only).
 // An episode with a rendition the media core can copy for the selected
-// output uses its best one, whatever quality was chosen. Other episodes are
+// output uses the chosen quality when it can be copied at that quality,
+// otherwise its best copyable one (e.g. 1080p + VVC copies 720p ByteVC2,
+// since ByteVC2 never comes at 1080p). Other episodes are
 // re-encoded; inside one batch they take the copied episodes' resolution so
 // the queue's lossless MP4 merge can join them.
 import { candidateRenditions, codecId, qualityId, renditionForAttempt, reconcileRendition }
@@ -36,6 +40,12 @@ export function copyableRenditions(variants, mode) {
   return candidateRenditions((variants || []).filter(v => usable(v) && codecs.includes(sourceCodec(v))));
 }
 
+// The chosen tier when the pool has it, else the whole pool (best first).
+const atQuality = (pool, quality) => {
+  if (!quality || quality === 'auto') return pool;
+  const exact = pool.filter(v => qualityId(v) === quality);
+  return exact.length ? exact : pool;
+};
 const sameRendition = (a, b) => qualityId(a) === qualityId(b) && sourceCodec(a) === sourceCodec(b);
 const sizeOf = variant => Number(variant?.width) > 0 && Number(variant?.height) > 0
   ? { width: Number(variant.width), height: Number(variant.height) } : null;
@@ -63,7 +73,7 @@ export function downloadRendition(variants, { mode, quality = 'auto', codec = 'a
   }
   const copyable = copyableRenditions(variants, mode);
   if (copyable.length) {
-    const source = pick(copyable, attempt);
+    const source = pick(atQuality(copyable, quality), attempt);
     return { source, copy: true, size: null, quality, codec: 'auto' };
   }
   const pool = (variants || []).filter(usable);
@@ -84,16 +94,15 @@ export function downloadRendition(variants, { mode, quality = 'auto', codec = 'a
 
 /**
  * Resolution the re-encoded episodes of a batch should match: that of the
- * best copyable rendition of the first episode (in queue order) that has
- * one. Episodes whose source fails to load are skipped.
+ * rendition copied from the first episode (in queue order) that has one. Episodes whose source fails to load are skipped.
  */
-export async function batchReference(members, { mode, sourceFor, signal }) {
+export async function batchReference(members, { mode, quality = 'auto', sourceFor, signal }) {
   if (!['hevc', 'vvc'].includes(mode)) return null;
   for (const member of members) {
     if (signal?.aborted) return null;
     let variants;
     try { variants = (await sourceFor(member, signal))?.variants; } catch { continue; }
-    const best = copyableRenditions(variants, mode)[0];
+    const best = atQuality(copyableRenditions(variants, mode), quality)[0];
     const size = sizeOf(best);
     if (size) return size;
   }

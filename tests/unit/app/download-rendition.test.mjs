@@ -19,20 +19,24 @@ test('device level follows the output: H.265 asks level 1, everything else level
   for (const mode of ['vvc', 'h264', 'av1', 'original', 'copy']) assert.equal(downloadDeviceLevel(mode), 3);
 });
 
-test('VVC copies the best ByteVC2 rendition, ignoring the chosen quality', () => {
-  for (const quality of ['auto', '1080p', '480p']) {
+test('VVC copies ByteVC2: the chosen quality when it exists, else the best', () => {
+  // ByteVC2 never comes at 1080p, so 1080p + VVC copies 720p.
+  for (const quality of ['auto', '1080p']) {
     const choice = downloadRendition(mixed, { mode: 'vvc', quality });
     assert.equal(name(choice), '720');
     assert.equal(choice.copy, true);
     assert.equal(choice.size, null);
   }
+  assert.equal(name(downloadRendition(mixed, { mode: 'vvc', quality: '480p' })), '480');
   // Retries rotate among the same rendition's CDN URLs only.
   assert.equal(name(downloadRendition(mixed, { mode: 'vvc', attempt: 1 })), '720b');
   assert.equal(name(downloadRendition(mixed, { mode: 'vvc', attempt: 2 })), '720');
 });
 
-test('H.265 copies the best H.265 rendition; a missing key is never chosen', () => {
-  assert.equal(name(downloadRendition(hevcOnly, { mode: 'hevc', quality: '480p' })), 'h1080');
+test('H.265 (the original codec) copies the chosen H.265 tier; a missing key is never chosen', () => {
+  assert.equal(name(downloadRendition(hevcOnly, { mode: 'hevc', quality: '480p' })), 'h480');
+  assert.equal(name(downloadRendition(hevcOnly, { mode: 'hevc' })), 'h1080');
+  assert.equal(name(downloadRendition(hevcOnly, { mode: 'hevc', quality: '540p' })), 'h1080');
   const keyless = [{ ...hevcOnly[0], keyMissing: true }, ...hevcOnly.slice(1)];
   assert.equal(name(downloadRendition(keyless, { mode: 'hevc' })), 'h720');
   assert.deepEqual(copyableRenditions(mixed, 'h264'), []);
@@ -77,6 +81,8 @@ test('the batch size comes from the first episode that can be copied', async () 
   const members = [{ vid: 'e1' }, { vid: 'e2' }, { vid: 'e3' }, { vid: 'e4' }];
   assert.deepEqual(await batchReference(members, { mode: 'vvc', sourceFor }), { width: 720, height: 1280 });
   assert.deepEqual(calls, ['e1', 'e2', 'e3']);
+  assert.deepEqual(await batchReference(members.slice(2), { mode: 'vvc', quality: '480p', sourceFor }),
+    { width: 480, height: 854 });
   assert.deepEqual(await batchReference(members.slice(0, 1), { mode: 'vvc', sourceFor }), null);
   assert.equal(await batchReference(members, { mode: 'h264', sourceFor }), null);
 });

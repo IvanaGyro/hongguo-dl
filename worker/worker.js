@@ -179,7 +179,8 @@ async function loadSource(sid, vid, installation = null, deviceLevel = '3') {
     return { variants: variants.map(v => ({ url: v.url, codec: v.codec, quality: v.quality,
       contentKey: v.contentKey || null, source: v.source, userAgent: v.userAgent || null, width: v.width || null,
       height: v.height || null, duration: v.duration || null, ...(v.keyMissing ? { keyMissing: true } : {}),
-      ...(v.tier ? { tier: v.tier } : {}), ...(v.bitrate ? { bitrate: v.bitrate } : {}),
+      ...(v.row ? { row: v.row } : {}), ...(Number.isFinite(v.qualityType) ? { qualityType: v.qualityType } : {}),
+      ...(v.bitrate ? { bitrate: v.bitrate } : {}),
       ...(v.declared ? { declared: v.declared } : {}) })), sourceChannel: 'app' };
   } catch (e) {
     // Preserve upstream error codes for actionable diagnostics, but never leak request credentials.
