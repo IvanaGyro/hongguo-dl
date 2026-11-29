@@ -164,51 +164,12 @@ async function loadSeries(seriesId) {
   }
   throw error;
 }
-export function findPublicMedia(html, sid, vid) {
-  const data = readRouterData(html).loaderData?.['player_(series_id)/(vid)/page'];
-  if (!data || data.isSuccess === false || data.protectedPlayback === true ||
-      String(data.vid || '') !== vid || String(data.series_id || '') !== sid ||
-      String(data.seriesDetail?.series_id || '') !== sid ||
-      data.publicVideoSeo?.available !== true ||
-      String(data.publicVideoSeo.itemId || '') !== vid ||
-      String(data.publicVideoSeo.seriesId || '') !== sid) return null;
-  for (const script of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
-    if (!/\btype\s*=\s*["']application\/ld\+json["']/i.test(script[1])) continue;
-    let video;
-    try { video = JSON.parse(script[2]); } catch { continue; }
-    if (video?.['@type'] !== 'VideoObject') continue;
-    try {
-      const canonical = new URL(video.url);
-      const uri = new URL(String(video.contentUrl).replace(/\\\//g, '/').replace(/&amp;/g, '&'));
-      const validCanonical = canonical.origin === SITE && (canonical.pathname === '/player/' + sid + '/' + vid ||
-        (canonical.pathname === '/player/' + sid && uri.origin === SITE && uri.pathname.startsWith('/video/public/' + vid + '/')));
-      if (validCanonical && (!video['@id'] || video['@id'] === video.url) &&
-          (uri.origin === SITE || isHost(uri.hostname, MEDIA_HOSTS)) &&
-          uri.protocol === 'https:' && !uri.username && !uri.password) {
-        return { url: uri.href, codec: 'unknown', contentKey: null, source: 'web', quality: 'public' };
-      }
-    } catch { /* Ignore unrelated JSON-LD. */ }
-  }
-  return null;
-}
-// /api/source takes sid, vid, channel (app | web) and an optional App device_level
+// /api/source takes sid, vid and an optional App device_level
 // (1-3, default 3). It returns every rendition unfiltered; the browser chooses.
-async function loadSource(sid, vid, channel, installation = null, deviceLevel = '3') {
+async function loadSource(sid, vid, installation = null, deviceLevel = '3') {
   if (!['1', '2', '3'].includes(String(deviceLevel)))
     throw httpError(400, 'INVALID_DEVICE_LEVEL', '裝置等級只支援 1、2、3');
   if (!ID.test(sid) || !ID.test(vid)) throw httpError(400, 'INVALID_ID', '劇集或分集 ID 無效');
-  if (!['web', 'app'].includes(channel))
-    throw httpError(400, 'INVALID_SOURCE_CHANNEL', '來源查詢方式只支援 app 或 web');
-  if (channel === 'web') {
-    let media = null;
-    try {
-      const html = await fetchLimited(SITE + '/player/' + sid + '/' + vid, { timeout: 4500 });
-      media = findPublicMedia(html, sid, vid);
-    } catch { /* Reported below as an unavailable public source. */ }
-    if (media) return { variants: [media], sourceChannel: 'web' };
-    throw httpError(404, 'PUBLIC_SOURCE_UNAVAILABLE',
-      '目前沒有已確認可直接讀取的公開網頁片源');
-  }
   try {
     const session = installation ? installationSession(installation) : null;
     if (session && !session.identity.device_id) throw httpError(409, 'DEVICE_REQUIRED', '請先初始化播放裝置');
@@ -392,7 +353,7 @@ export default {
       } else if (url.pathname === '/api/source') {
         response = asJson(await loadSource(url.searchParams.get('sid') || '',
           url.searchParams.get('vid') || '',
-          url.searchParams.get('channel') || '', parseDeviceHeader(request), url.searchParams.get('device_level') || '3'));
+          parseDeviceHeader(request), url.searchParams.get('device_level') || '3'));
       } else if (url.pathname === '/api/media') {
         response = await relayMedia(request, mediaTiming);
       } else throw httpError(404, 'NOT_FOUND', '不存在的 API');

@@ -181,7 +181,7 @@ test('source empty-200 retries retain the same IDs and never register another de
       code: 'EMPTY_RESPONSE', upstreamStatus: 200, emptyResponseCount: 3 });
     assert.deepEqual(calls.map(url => url.hostname.split('.')[0]), ['api5-normal-sinfonlinea', 'api5-normal-sinfonlineb', 'api5-normal-sinfonlineb']);
     assert.ok(calls.every(url => url.pathname.includes('multi_video_model')));
-    const response = await worker.fetch(new Request('https://example.workers.dev/api/source?sid=1&vid=123&channel=app', {
+    const response = await worker.fetch(new Request('https://example.workers.dev/api/source?sid=1&vid=123', {
       headers: { 'X-Playback-Device': JSON.stringify(installation) }
     }), {});
     assert.equal(response.status, 502);
@@ -233,7 +233,7 @@ test('new browser source header and device POST pass CORS; malformed identity is
     assert.equal(response.status, 204);
     assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin);
   }
-  const response = await worker.fetch(new Request('https://example.workers.dev/api/source?sid=1&vid=2&channel=app', {
+  const response = await worker.fetch(new Request('https://example.workers.dev/api/source?sid=1&vid=2', {
     headers: { 'X-Playback-Device': JSON.stringify({ profile: PROFILE }) }
   }), {});
   assert.equal(response.status, 400);
@@ -261,7 +261,7 @@ test('Worker device POST returns reusable state; source requests send those IDs 
     const identity = await response.json();
     assert.equal((await worker.fetch(request(), {})).status, 200); assert.equal(registrations, 1);
     for (const vid of ['101', '102']) {
-      const source = await worker.fetch(new Request('https://example.workers.dev/api/source?sid=1&channel=app&vid=' + vid,
+      const source = await worker.fetch(new Request('https://example.workers.dev/api/source?sid=1&vid=' + vid,
         { headers: { 'X-Playback-Device': JSON.stringify(identity) } }), {});
       assert.equal(source.status, 429);
     }
@@ -319,7 +319,7 @@ test('Worker forwards each device level into the signed v5 gzip model body', asy
     };
     for (const level of ['1', '2', '3']) {
       const response = await worker.fetch(new Request(
-        'https://example.workers.dev/api/source?sid=1&vid=123&channel=app&device_level=' + level, {
+        'https://example.workers.dev/api/source?sid=1&vid=123&device_level=' + level, {
           headers: { 'X-Playback-Device': JSON.stringify(installation) }
         }), {});
       assert.equal(response.status, 429);
@@ -327,7 +327,7 @@ test('Worker forwards each device level into the signed v5 gzip model body', asy
     assert.deepEqual(levels, [1, 2, 3]);
     // Without the parameter (playback) the App default tier 3 is used.
     const response = await worker.fetch(new Request(
-      'https://example.workers.dev/api/source?sid=1&vid=123&channel=app', {
+      'https://example.workers.dev/api/source?sid=1&vid=123', {
         headers: { 'X-Playback-Device': JSON.stringify(installation) }
       }), {});
     assert.equal(response.status, 429);
@@ -335,7 +335,7 @@ test('Worker forwards each device level into the signed v5 gzip model body', asy
     levels.pop();
     for (const level of ['0', '4', '1.0', 'NaN']) {
       const response = await worker.fetch(new Request(
-        'https://example.workers.dev/api/source?sid=1&vid=123&channel=app&device_level=' + level, {
+        'https://example.workers.dev/api/source?sid=1&vid=123&device_level=' + level, {
           headers: { 'X-Playback-Device': JSON.stringify(installation) }
         }), {});
       assert.equal(response.status, 400);
