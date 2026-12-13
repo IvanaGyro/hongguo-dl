@@ -7,7 +7,7 @@
 // service that changed. Playback behaviour (decoding, seeking, resuming) is
 // NOT checked here; the synthetic browser specs cover it.
 //
-// Bounded by design: one series request, at most two source requests, and a
+// Bounded by design: one series request, one source request (a randomly chosen episode), and a
 // few small Range reads (no complete episode). HTTP 429 stops the run. Logs
 // never contain signed URLs, device IDs, keys or media bytes.
 //
@@ -21,8 +21,6 @@ import { probeCencKid } from '../../src/clear-key.js';
 const WORKER = new URL(process.env.LIVE_WORKER_ORIGIN || 'http://127.0.0.1:8787');
 const FRONTEND = 'https://ivanagyro.github.io';
 const SERIES_ID = '7699513062054710296';
-const MAX_SOURCE_EPISODES = 2;
-const MAX_CDN_HOSTS = 2;
 const PROBE_BYTES = 256;
 const MAX_METADATA_BYTES = 4 * 1024 * 1024;
 const TIMEOUT_MS = 20000;
@@ -110,13 +108,16 @@ stage('series page: hongguoduanju.com lists the episodes', ['profile'], async ()
     assert.equal(episode.index, i + 1, 'episode indices are not sequential');
     assert.match(String(episode.vid), /^\d{1,30}$/, 'episode ' + (i + 1) + ' has no valid vid');
   }
-  state.episodes = series.episodes.filter(episode => episode.available !== false)
-    .slice(0, MAX_SOURCE_EPISODES);
-  assert.ok(state.episodes.length, 'no episode is marked available');
-  return series.episodes.length + ' episodes, ' + state.episodes.length + ' sampled';
+  const available = series.episodes.filter(episode => episode.available !== false);
+  assert.ok(available.length, 'no episode is marked available');
+  // One randomly chosen episode, with no fallback to another: if it fails,
+  // the run fails. The index is in every later message so a failure can be
+  // reproduced.
+  state.episode = available[Math.floor(Math.random() * available.length)];
+  return series.episodes.length + ' episodes, sampled episode ' + state.episode.index;
 });
 
-stage('device registration: the App log service registers a device', ['episodes'], async () => {
+stage('device registration: the App log service registers a device', ['episode'], async () => {
   const memory = new Map();
   const devices = createPlaybackDeviceStore({
     storage: { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) },
@@ -128,41 +129,41 @@ stage('device registration: the App log service registers a device', ['episodes'
 });
 
 stage('signed source request: the App player API accepts the signatures', ['identity'], async () => {
-  const failures = [];
-  for (const episode of state.episodes) {
-    try {
-      const source = await json('/api/source?' + new URLSearchParams({ sid: SERIES_ID, vid: episode.vid }),
-        { headers: { 'X-Playback-Device': JSON.stringify(state.identity) } });
-      const variants = (source.variants || []).filter(v => /^https:\/\//.test(v.url || ''));
-      assert.ok(variants.length, 'episode ' + episode.index + ' returned no HTTPS variants');
-      for (const v of variants)
-        assert.ok(v.codec && v.quality, 'a variant lacks codec or quality metadata');
-      const known = variants.filter(v => CODEC_FAMILY(v.codec));
-      assert.ok(known.length, 'no variant uses a codec the app knows: ' +
-        [...new Set(variants.map(v => v.codec))].join(', '));
-      state.episode = episode;
-      state.variants = known;
-      const codecs = [...new Set(known.map(v => CODEC_FAMILY(v.codec) + '/' + v.quality))];
-      return 'episode ' + episode.index + ': ' + variants.length + ' variants (' + codecs.join(', ') + ')';
-    } catch (error) {
-      if (error instanceof RateLimited) throw error;
-      failures.push('episode ' + episode.index + ': ' + error.message);
-    }
+  const episode = state.episode;
+  try {
+    const source = await json('/api/source?' + new URLSearchParams({ sid: SERIES_ID, vid: episode.vid }),
+      { headers: { 'X-Playback-Device': JSON.stringify(state.identity) } });
+    const variants = (source.variants || []).filter(v => /^https:\/\//.test(v.url || ''));
+    assert.ok(variants.length, 'no HTTPS variants');
+    for (const v of variants)
+      assert.ok(v.codec && v.quality, 'a variant lacks codec or quality metadata');
+    const known = variants.filter(v => CODEC_FAMILY(v.codec));
+    assert.ok(known.length, 'no variant uses a codec the app knows: ' +
+      [...new Set(variants.map(v => v.codec))].join(', '));
+    state.variants = known;
+    const codecs = [...new Set(known.map(v => CODEC_FAMILY(v.codec) + '/' + v.quality))];
+    return 'episode ' + episode.index + ': ' + variants.length + ' variants (' + codecs.join(', ') + ')';
+  } catch (error) {
+    if (error instanceof RateLimited) throw error;
+    error.message = 'episode ' + episode.index + ': ' + error.message;
+    throw error;
   }
-  assert.fail(failures.join('; '));
 });
 
 stage('CDN: a small Range read succeeds through /api/media', ['variants'], async () => {
-  // The variant the player would pick when every codec is playable.
+  // Like the app's same-tier rotation: every distinct URL at the chosen codec
+  // and quality, in order, until one answers 206. The variant the player would pick when every codec is playable.
   const chosen = playbackRendition(state.variants, {}, () => 'probably', 0, true).source;
   assert.ok(chosen, 'the player would not choose any variant');
   const sameTier = state.variants.filter(v => v.codec === chosen.codec && v.quality === chosen.quality);
-  const hosts = new Set(), statuses = [];
+  const urls = new Set(), statuses = [];
   for (const variant of [chosen, ...sameTier]) {
-    const host = new URL(variant.url).hostname;
-    if (hosts.has(host) || hosts.size >= MAX_CDN_HOSTS) continue;
-    hosts.add(host);
-    const path = '/api/media?' + new URLSearchParams({ url: variant.url, profile: variant.source === 'app' ? 'app' : 'web' });
+    if (urls.has(variant.url)) continue;
+    urls.add(variant.url);
+    const params = new URLSearchParams({ url: variant.url, profile: variant.source === 'app' ? 'app' : 'web' });
+    // The app sends the User-Agent the source was issued for (mediaProxyUrl).
+    if (variant.source === 'app' && variant.userAgent) params.set('ua', variant.userAgent);
+    const path = '/api/media?' + params;
     const response = await call(path, { headers: { Range: 'bytes=0-' + (PROBE_BYTES - 1) } });
     statuses.push(response.status);
     if (response.status !== 206) { await response.body?.cancel().catch(() => {}); continue; }
@@ -181,7 +182,8 @@ stage('CDN: a small Range read succeeds through /api/media', ['variants'], async
     state.media = { variant, path };
     return CODEC_FAMILY(variant.codec) + '/' + variant.quality + ', HTTP ' + statuses.join(',');
   }
-  assert.fail('no CDN host returned 206 Partial Content (HTTP ' + statuses.join(',') + ')');
+  assert.fail('episode ' + state.episode.index + ': no CDN URL returned 206 Partial Content (' +
+    statuses.length + ' tried, HTTP ' + statuses.join(',') + ')');
 });
 
 stage('media format: the container and encryption are ones the app handles', ['media'], async () => {
