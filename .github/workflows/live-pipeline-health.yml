@@ -2,7 +2,8 @@ name: Live pipeline health
 # Alarms when an external service no longer accepts the current
 # implementation: series page, device registration, signed App source
 # requests, CDN Range reads and the media container/encryption format.
-# Bounded: about ten requests and a few small Range reads per run.
+# Bounded: one series request, one source request for a random episode and
+# a few small Range reads per run.
 on:
   # No push/PR trigger: a shared GitHub runner IP must not issue upstream
   # requests on every commit.

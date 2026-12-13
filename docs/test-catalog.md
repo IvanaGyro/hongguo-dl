@@ -102,12 +102,15 @@ so the first failure names the service that changed:
 1. The Worker under test (by default `wrangler dev` of the checked-out commit)
 2. Series page: `hongguoduanju.com`, via `/api/series`
 3. Device registration: the App log service, via `/api/device`
-4. Signed source request: the App player API, via `/api/source`
-5. CDN: a 256-byte Range read, via `/api/media`
+4. Signed source request: the App player API, via `/api/source`, for one
+   randomly chosen available episode (no fallback to another episode; its
+   index is in the messages)
+5. CDN: a 256-byte Range read, via `/api/media` with the variant's `ua`, trying
+   every distinct same-tier URL like the app until one answers 206
 6. Media format: the sample entry matches the advertised codec, and encrypted
    variants carry a CENC key ID
 
-Bounded: about ten requests per run, and it stops on HTTP 429. Logs carry no
+Bounded: about ten requests per run (one source request, a few small Range reads), and it stops on HTTP 429. Logs carry no
 URLs, IDs or keys. Playback behaviour is not tested here; the browser specs
 cover it.
 
